@@ -192,3 +192,57 @@ Mặc dù p95 latency giảm và cold start tăng, chưa đủ bằng chứng đ
 - Tiếp tục giữ NUM_WORKERS = 0.
 
 Bài học: Tối ưu GPU pipeline không chỉ là tăng tốc các phép tính trên GPU mà còn cần giảm những điểm đồng bộ không cần thiết giữa CPU và GPU. Việc giảm synchronization overhead có thể cải thiện throughput mà không cần thay đổi model architecture hoặc precision.
+
+## 4. Experiment 03 — FP16 Mixed Precision Training
+
+**Tag:** `amp-fp16`
+
+**Starting configuration:** `loss-sync`
+
+### Bottleneck quan sát được
+
+Baseline profiling ghi nhận move + compute mất 17.2 ms/step. Trong tổng Self CUDA time:
+
+- Convolution backward chiếm 47.27%.
+- cuDNN convolution forward chiếm 26.19%.
+- Tổng hai nhóm chiếm 73.46%.
+
+Đây là bằng chứng cho thấy convolution là một hướng tối ưu tính toán đáng kiểm chứng.
+
+### Nguyên nhân nghi ngờ
+
+Training pipeline hiện sử dụng FP32. GPU Tesla T4 có Tensor Cores hỗ trợ FP16, nhưng pipeline chưa sử dụng mixed precision để tận dụng khả năng này.
+
+### Thay đổi dự kiến
+
+Áp dụng Automatic Mixed Precision (AMP) cho training bằng:
+
+- torch.autocast với FP16.
+- GradScaler để giảm nguy cơ gradient underflow.
+
+Kế thừa tối ưu loss-sync từ Experiment 02.
+
+Giữ nguyên batch size, NUM_WORKERS, model architecture, optimizer và inference implementation.
+
+### Kỳ vọng
+
+- Tăng training throughput so với loss-sync.
+- Giảm thời gian hoàn thành một epoch.
+- Tận dụng Tensor Cores cho các phép toán phù hợp.
+- Duy trì loss guard và prediction agreement ≥ 98%.
+
+### Rủi ro và đánh đổi
+
+FP16 có phạm vi biểu diễn và độ chính xác thấp hơn FP32, có thể gây sai khác số học hoặc gradient underflow.
+
+Mixed precision cũng phát sinh chi phí chuyển đổi kiểu dữ liệu và gradient scaling. Vì vậy, hiệu năng thực tế không nhất thiết tăng.
+
+Kết quả cần được kiểm chứng bằng frozen benchmark.
+
+### Kết quả thực nghiệm
+
+Chưa thực hiện benchmark.
+
+### Kết luận
+
+Chưa có kết luận.
