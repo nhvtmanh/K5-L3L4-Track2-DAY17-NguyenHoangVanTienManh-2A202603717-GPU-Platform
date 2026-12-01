@@ -50,15 +50,77 @@ def policy_cpu(obs: Obs, mem: dict) -> int:
 
 
 def policy_queue(obs: Obs, mem: dict) -> int:
-    """TODO (section 2, stage 6): scale on the work that is waiting, not on CPU.
+    current = obs.ready + obs.starting
+    capacity = max(obs.capacity, 1e-9)
+    backlog = obs.waiting + obs.running
 
-    Things a good answer thinks about (no formula given on purpose):
-      * how much work one worker clears per decision interval
-      * workers that are still starting will help soon, but not now
-      * a burst that lasts less than one cold start
-      * scaling down too eagerly, then paying the cold start again
-    """
-    raise NotImplementedError("TODO: section 2, stage 6")
+    # Estimate incoming workload.
+    previous = mem.get("previous")
+
+    if previous is None:
+        arrival_rate = backlog / DECIDE_EVERY
+    else:
+        dt = max(obs.t - previous["t"], 1e-9)
+
+        served = min(
+            previous["backlog"],
+            previous["ready"] * capacity * dt,
+        )
+
+        estimated_arrivals = max(
+            0.0,
+            backlog - previous["backlog"] + served,
+        )
+
+        arrival_rate = estimated_arrivals / dt
+
+    # Smooth the estimated arrival rate.
+    previous_rate = mem.get("arrival_rate", arrival_rate)
+    arrival_rate = 0.5 * arrival_rate + 0.5 * previous_rate
+
+    mem["arrival_rate"] = arrival_rate
+    mem["previous"] = {
+        "t": obs.t,
+        "backlog": backlog,
+        "ready": obs.ready,
+    }
+
+    # Estimate capacity demand.
+    horizon = max(float(DECIDE_EVERY), obs.cold_s)
+
+    backlog_at_ready = max(
+        0.0,
+        obs.waiting
+        + (arrival_rate - obs.ready * capacity) * obs.cold_s,
+    )
+
+    required_rate = arrival_rate + backlog_at_ready / horizon
+
+    desired = math.ceil(required_rate / capacity)
+    desired = max(MIN_WORKERS, min(MAX_WORKERS, desired))
+
+    # Scale up immediately.
+    if desired > current:
+        mem.pop("down_since", None)
+        return desired
+
+    # Delay scale-down to avoid repeated cold starts.
+    if desired < current:
+        if obs.waiting > 0 or obs.starting > 0:
+            mem.pop("down_since", None)
+            return current
+
+        down_since = mem.setdefault("down_since", obs.t)
+        stabilization = max(15.0, obs.cold_s)
+
+        if obs.t - down_since >= stabilization:
+            mem.pop("down_since", None)
+            return desired
+
+        return current
+
+    mem.pop("down_since", None)
+    return current
 
 
 POLICIES = {"cpu": policy_cpu, "queue": policy_queue}

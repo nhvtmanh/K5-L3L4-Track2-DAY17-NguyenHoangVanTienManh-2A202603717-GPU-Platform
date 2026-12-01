@@ -200,13 +200,147 @@ Việc tăng số workers không phải lúc nào cũng mang lại lợi ích t�
 
 ## 4. Worker Cluster and Sharding
 
-Pending — CP4.
+### 4.1. Initial Problems
+
+Implementation ban đầu có hai lỗi độc lập:
+
+- Sử dụng Python hash() đối với chuỗi, khiến sharding assignment không nhất quán giữa các process sử dụng spawn.
+- Sử dụng depot ID làm sharding key, khiến các kho có nhiều kiện hàng tạo ra hot shards và mất cân bằng tải.
+
+### 4.2. Implemented Solutions
+
+- Thay thế hash() bằng SHA256 để tạo deterministic hash.
+- Sử dụng toàn bộ parcel ID làm sharding key thay vì depot ID.
+- Ánh xạ hash thành worker rank bằng phép modulo.
+
+### 4.3. Experimental Results
+
+| Metric         | Initial | Stable Hash | Final |
+| -------------- | ------: | ----------: | ----: |
+| Processed once |    2667 |        6000 |  6000 |
+| Duplicates     |    2761 |           0 |     0 |
+| Missing        |     572 |           0 |     0 |
+| Load imbalance |   2.84x |       2.62x | 1.03x |
+
+Final worker distribution:
+
+| Worker | Parcels |
+| ------ | ------: |
+| Rank 0 |    1513 |
+| Rank 1 |    1485 |
+| Rank 2 |    1464 |
+| Rank 3 |    1538 |
+| Total  |    6000 |
+
+Stable hashing giải quyết data correctness nhưng chưa giải quyết được load imbalance. Việc sử dụng parcel-level sharding giúp phân phối workload tương đối đồng đều giữa bốn workers.
+
+Kết quả cuối cùng: 6000 kiện hàng được xử lý đúng một lần, không trùng lặp, không mất dữ liệu và imbalance chỉ còn 1.03x.
+
+Evidence: `results/s2/shard.json`.
 
 ## 5. Autoscaling Policy Comparison
 
-Pending — CP4.
+### 5.1. Experimental Configuration
 
-CPU-based policy và Queue-based policy sẽ được so sánh bằng kết quả thực nghiệm, bao gồm worker-seconds, SLO waiting penalty và total cost.
+- Trace seed: 1521.
+- Cold start: 0.283522762 seconds.
+- Decision interval: 5 seconds.
+- Minimum workers: 1.
+- Maximum workers: 16.
+- Waiting SLO: 2 seconds.
+- Workload: I/O-bound.
+
+Cold start được lấy từ `results/s1.json`.
+
+### 5.2. CPU-based Policy
+
+CPU-based policy sử dụng CPU utilization để quyết định số lượng workers.
+
+Trong thực nghiệm, CPU utilization không vượt quá 15% dù backlog tăng mạnh. Policy không scale-up và chỉ duy trì một worker.
+
+Nguyên nhân là workload chủ yếu chờ I/O, nên CPU utilization không phản ánh đầy đủ nhu cầu xử lý.
+
+### 5.3. Queue-based Policy
+
+Queue-based policy sử dụng các tín hiệu:
+
+- Queue length.
+- Running tasks.
+- Estimated arrival rate.
+- Worker processing capacity.
+- Ready và starting workers.
+- Cold start duration.
+
+Policy tăng worker khi phát hiện thiếu capacity, đồng thời sử dụng scale-down stabilization để hạn chế cold start lặp lại.
+
+### 5.4. Simulation Results
+
+| Metric             | CPU Policy | Queue Policy |
+| ------------------ | ---------: | -----------: |
+| Served tasks       |       1550 |         1550 |
+| Peak queue         |        952 |          126 |
+| P95 waiting time   |    114.0 s |        3.0 s |
+| SLO violation rate |     90.97% |       24.77% |
+| Worker-seconds     |        197 |          300 |
+| Late task seconds  |      83567 |          415 |
+| Scale changes      |          0 |            6 |
+| Total cost         |    16910.4 |        383.0 |
+
+Cost function:
+
+`Cost = WorkerSeconds + 0.2 * LateTaskSeconds`
+
+CPU policy:
+
+`197 + 0.2 * 83567 = 16910.4`
+
+Queue policy:
+
+`300 + 0.2 * 415 = 383.0`
+
+Queue-based policy đạt:
+
+- Giảm P95 waiting time 97.37%.
+- Giảm total cost 97.74%.
+- Giảm peak queue khoảng 86.76%.
+- Tăng worker-seconds 52.28%.
+
+Mặc dù sử dụng nhiều tài nguyên hơn, Queue-based policy giảm đáng kể SLO penalty và tổng chi phí.
+
+Evidence:
+
+- `results/s2/autoscale_cpu_sim.json`
+- `results/s2/autoscale_queue_sim.json`
+
+### 5.5. Live Autoscaling
+
+Queue-based policy được kiểm chứng bằng worker processes thực tế trong 60 giây.
+
+| Metric             | Live result |
+| ------------------ | ----------: |
+| P95 waiting time   |       5.0 s |
+| Worker-seconds     |         210 |
+| Peak queue         |         174 |
+| Peak ready workers |           7 |
+| Queue cleared at   |        51 s |
+
+Live experiment xác nhận worker có thể được khởi tạo, trải qua cold start, chuyển sang Ready và tiếp nhận workload.
+
+Queue tăng lên 174 tasks tại giây 42, sau đó giảm về 0 tại giây 51 khi hệ thống đạt 7 ready workers.
+
+### 5.6. Limitations and Production Implications
+
+Queue-based policy cải thiện đáng kể hiệu năng và tổng chi phí trên trace thực nghiệm hiện tại. Tuy nhiên:
+
+- P95 waiting time vẫn vượt SLO 2 giây.
+- Arrival rate chỉ được ước lượng từ observation.
+- Scale-down quá nhanh có thể khiến hệ thống phải scale-up trở lại.
+- Policy chưa được xác minh trên hidden seeds với cold start từ 10 đến 40 giây.
+- Simulation và live experiment không hoàn toàn tương đương về thời lượng và workload.
+
+Trong production, autoscaling metric cần phản ánh bottleneck thực tế của hệ thống. Với I/O-bound workloads, queue length, arrival rate và service capacity có thể hữu ích hơn CPU utilization đơn thuần.
+
+Việc tối ưu autoscaling cần cân bằng resource cost, waiting latency, cold start và SLO penalty.
 
 ## 6. Conclusion
 
