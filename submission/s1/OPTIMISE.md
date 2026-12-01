@@ -153,8 +153,42 @@ Các thao tác đồng bộ khác trong pipeline có thể khiến mức cải t
 
 ### Kết quả thực nghiệm
 
-Chưa thực hiện benchmark.
+- Tag: `loss-sync`
+- Commit: `d2cfa13`
+- Pipeline SHA: `f64eded24e09b72b`
+- Evidence: `results/s1/bench_loss-sync.json`
+
+| Metric                       | Baseline | loss-sync |  Thay đổi |
+| ---------------------------- | -------: | --------: | --------: |
+| Training throughput (img/s)  |   761.85 |    977.49 |   +28.31% |
+| Epoch time (s)               |   13.126 |    10.230 |   -22.06% |
+| Loss tail mean               |   1.8788 |    1.8716 |    -0.38% |
+| Inference throughput (img/s) |  1817.98 |   1793.80 |    -1.33% |
+| p50 latency (ms)             |    3.424 |     3.443 |    +0.57% |
+| p95 latency (ms)             |    4.212 |     3.891 |    -7.64% |
+| Cold start (s)               |   0.1924 |    0.2835 |   +47.37% |
+| Prediction agreement         |     100% |      100% | Không đổi |
+| Valid                        |     True |      True |      PASS |
+
+### Phân tích kết quả
+
+Kết quả phù hợp với giả thuyết ban đầu. Training throughput tăng 28.31%, trong khi thời gian hoàn thành một epoch giảm 22.06%.
+
+Thay vì gọi loss.item() tại mỗi training step, pipeline lưu các loss tensor đã detach trên GPU và chỉ chuyển giá trị về CPU khi ghi log hoặc kết thúc epoch.
+
+Số lần lấy loss từ GPU về CPU theo thiết kế giảm từ 625 xuống 8 lần mỗi epoch, tương đương 98.72%. Điều này giúp giảm các điểm đồng bộ không cần thiết trong training loop và cho phép CPU tiếp tục điều phối các tác vụ CUDA.
+
+Loss tail mean giảm nhẹ từ 1.8788 xuống 1.8716. Prediction agreement vẫn đạt 100% và benchmark xác nhận valid = true.
+
+Inference throughput gần như không đổi, phù hợp với phạm vi thay đổi chỉ nằm trong training loop.
+
+Mặc dù p95 latency giảm và cold start tăng, chưa đủ bằng chứng để quy các thay đổi này trực tiếp cho tối ưu loss-sync, vì inference implementation không được sửa và tài nguyên Colab có thể biến động giữa các lượt đo.
 
 ### Kết luận
 
-Chưa có kết luận.
+- Thí nghiệm hợp lệ và mang lại cải thiện hiệu năng training đáng kể.
+- Giữ lại tối ưu loss-sync trong pipeline.py.
+- Sử dụng cấu hình loss-sync làm nền cho thí nghiệm tiếp theo.
+- Tiếp tục giữ NUM_WORKERS = 0.
+
+Bài học: Tối ưu GPU pipeline không chỉ là tăng tốc các phép tính trên GPU mà còn cần giảm những điểm đồng bộ không cần thiết giữa CPU và GPU. Việc giảm synchronization overhead có thể cải thiện throughput mà không cần thay đổi model architecture hoặc precision.
