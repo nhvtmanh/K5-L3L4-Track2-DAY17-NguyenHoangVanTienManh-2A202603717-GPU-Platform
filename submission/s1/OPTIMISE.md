@@ -113,3 +113,48 @@ Prediction agreement vẫn đạt 100% và benchmark trả về valid = true, do
 - Giữ lại benchmark và commit của thí nghiệm làm bằng chứng về một thay đổi không hiệu quả.
 
 Bài học: tăng mức độ song song không đồng nghĩa với tăng hiệu năng. Cần cân nhắc tài nguyên phần cứng, concurrency overhead và sử dụng benchmark thực tế để kiểm chứng.
+
+## 3. Experiment 02 — Reduce CPU–GPU Synchronization
+
+**Tag:** `loss-sync`
+
+### Bottleneck quan sát được
+
+Baseline profiling ghi nhận thời gian move + compute là 17.2 ms/step (median).
+
+Khi kiểm tra training loop trong pipeline.py, tôi nhận thấy loss.item() được gọi tại mỗi training step, tương ứng với 625 lần trong một epoch.
+
+### Nguyên nhân nghi ngờ
+
+Phương thức loss.item() yêu cầu lấy giá trị scalar từ GPU về CPU, tạo ra điểm đồng bộ giữa CPU và GPU. Việc đồng bộ liên tục có thể hạn chế khả năng thực thi bất đồng bộ của CUDA.
+
+Profiler hiện tại chưa tách riêng chi phí của loss.item(), vì vậy đây là giả thuyết cần kiểm chứng.
+
+### Thay đổi dự kiến
+
+Lưu các loss tensor đã detach và trì hoãn việc chuyển chúng về CPU. Chỉ thực hiện đồng bộ khi cần ghi log hoặc trả về kết quả cuối epoch.
+
+Giữ nguyên contract train_one_epoch() trả về list[float].
+
+Không thay đổi batch size, DataLoader workers, optimizer, model hoặc precision.
+
+### Kỳ vọng
+
+- Giảm số lần đồng bộ CPU–GPU.
+- Tăng training throughput.
+- Giảm epoch time.
+- Duy trì prediction agreement và tính hợp lệ của benchmark.
+
+### Rủi ro
+
+Việc lưu loss tensor có thể làm tăng mức sử dụng bộ nhớ GPU. Cần sử dụng detach() để tránh giữ lại computational graph.
+
+Các thao tác đồng bộ khác trong pipeline có thể khiến mức cải thiện thấp hơn kỳ vọng.
+
+### Kết quả thực nghiệm
+
+Chưa thực hiện benchmark.
+
+### Kết luận
+
+Chưa có kết luận.
