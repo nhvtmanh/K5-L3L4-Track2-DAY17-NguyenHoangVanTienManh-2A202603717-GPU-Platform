@@ -76,19 +76,40 @@ Do đó, tăng số worker không đảm bảo chương trình sẽ chạy nhanh
 
 ### Kết quả thực nghiệm
 
-Chưa thực hiện benchmark.
+- Tag: `workers-2`
+- Commit: `8105bd0`
+- Pipeline SHA: `65dcbf5c316b1cb3`
+- Evidence: `results/s1/bench_workers-2.json`
 
-| Metric                       | Baseline | workers-2 | Thay đổi |
-| ---------------------------- | -------: | --------: | -------: |
-| Training throughput (img/s)  |   761.85 |       TBD |      TBD |
-| Epoch time (s)               |   13.126 |       TBD |      TBD |
-| Loss tail mean               |   1.8788 |       TBD |      TBD |
-| Inference throughput (img/s) |  1817.98 |       TBD |      TBD |
-| p95 latency (ms)             |    4.212 |       TBD |      TBD |
-| Cold start (s)               |   0.1924 |       TBD |      TBD |
-| Prediction agreement         |     100% |       TBD |      TBD |
-| Valid                        |     True |       TBD |      TBD |
+| Metric                       | Baseline | workers-2 |  Thay đổi |
+| ---------------------------- | -------: | --------: | --------: |
+| Training throughput (img/s)  |   761.85 |    750.26 |    -1.52% |
+| Epoch time (s)               |   13.126 |    13.329 |    +1.54% |
+| Loss tail mean               |   1.8788 |    1.8484 |    -1.62% |
+| Inference throughput (img/s) |  1817.98 |   1657.23 |    -8.84% |
+| p50 latency (ms)             |    3.424 |     5.416 |   +58.18% |
+| p95 latency (ms)             |    4.212 |     9.505 |  +125.65% |
+| Cold start (s)               |   0.1924 |    0.2582 |   +34.20% |
+| Prediction agreement         |     100% |      100% | Không đổi |
+| Valid                        |     True |      True |      PASS |
+
+### Phân tích kết quả
+
+Trái với kỳ vọng ban đầu, tăng NUM_WORKERS từ 0 lên 2 không cải thiện hiệu năng trong lượt đo này.
+
+Training throughput giảm 1.52%, trong khi inference throughput giảm 8.84%. Đặc biệt, p95 latency tăng từ 4.212 ms lên 9.505 ms.
+
+Môi trường Google Colab chỉ có 2 vCPU. Hai DataLoader workers cùng process chính có thể gây tranh chấp tài nguyên CPU. Ngoài ra, chi phí khởi tạo process, giao tiếp liên tiến trình và truyền batch có thể làm giảm lợi ích của việc chuẩn bị dữ liệu song song.
+
+Đây là các giả thuyết giải thích kết quả, chưa được xác minh riêng bằng profiling. Mức giảm nhỏ của training throughput cũng có thể chịu ảnh hưởng bởi biến động tài nguyên trên Colab.
+
+Prediction agreement vẫn đạt 100% và benchmark trả về valid = true, do đó thí nghiệm đáp ứng yêu cầu về tính đúng đắn.
 
 ### Kết luận
 
-Chưa kết luận. Sẽ đánh giá hiệu quả của thay đổi sau khi có kết quả benchmark `workers-2`.
+- Thí nghiệm hợp lệ nhưng không mang lại cải thiện hiệu năng.
+- Không lựa chọn NUM_WORKERS = 2 cho cấu hình tối ưu tiếp theo.
+- Hoàn nguyên NUM_WORKERS về 0 trước khi thử nghiệm yếu tố khác.
+- Giữ lại benchmark và commit của thí nghiệm làm bằng chứng về một thay đổi không hiệu quả.
+
+Bài học: tăng mức độ song song không đồng nghĩa với tăng hiệu năng. Cần cân nhắc tài nguyên phần cứng, concurrency overhead và sử dụng benchmark thực tế để kiểm chứng.
