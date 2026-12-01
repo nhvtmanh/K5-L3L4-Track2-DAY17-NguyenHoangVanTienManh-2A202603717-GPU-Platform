@@ -1,0 +1,26 @@
+{
+  "w": "w1",
+  "mode": "processes",
+  "seconds": {
+    "1": 2.2092922999981965,
+    "2": 1.1979215999999724,
+    "4": 0.7593138000011095,
+    "8": 0.6844114999985322
+  },
+  "time": 1796141293.1515825,
+  "fingerprint": {
+    "python": "3.14.8",
+    "os": "Windows 11",
+    "machine": "AMD64",
+    "cpu_count": 12,
+    "node_hash": "490446249efd",
+    "time": 1796141293.213365,
+    "nvidia_smi": {
+      "name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+      "driver": "595.79",
+      "memory": "4096 MiB",
+      "uuid_hash": "528253261e74"
+    },
+    "torch": null
+  }
+}
