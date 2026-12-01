@@ -241,8 +241,47 @@ Kết quả cần được kiểm chứng bằng frozen benchmark.
 
 ### Kết quả thực nghiệm
 
-Chưa thực hiện benchmark.
+- Tag: `amp-fp16`
+- Commit: `b278f15`
+- Pipeline SHA: `6c72277480cffcf2`
+- Starting configuration: `loss-sync`
+- Evidence: `results/s1/bench_amp-fp16.json`
+
+| Metric                       | loss-sync | amp-fp16 |  Thay đổi |
+| ---------------------------- | --------: | -------: | --------: |
+| Training throughput (img/s)  |    977.49 |   828.68 |   -15.22% |
+| Epoch time (s)               |    10.230 |   12.067 |   +17.96% |
+| Loss tail mean               |    1.8716 |   1.8274 |    -2.37% |
+| Inference throughput (img/s) |   1793.80 |  1794.71 |    +0.05% |
+| p50 latency (ms)             |     3.443 |    3.493 |    +1.46% |
+| p95 latency (ms)             |     3.891 |    3.928 |    +0.96% |
+| Cold start (s)               |    0.2835 |   0.2153 |   -24.06% |
+| Prediction agreement         |      100% |     100% | Không đổi |
+| Valid                        |      True |     True |      PASS |
+
+### Phân tích kết quả
+
+Training throughput tăng 8.77% so với baseline nhưng giảm 15.22% so với cấu hình loss-sync. Vì thí nghiệm kế thừa loss-sync, cần sử dụng loss-sync làm đối chứng trực tiếp để đánh giá tác động riêng của AMP.
+
+Các nguyên nhân tiềm năng:
+
+- Batch size 16 có thể chưa đủ lớn để khai thác hiệu quả Tensor Cores.
+- Autocast phát sinh chi phí chuyển đổi kiểu dữ liệu.
+- GradScaler phát sinh chi phí scaling, unscaling và kiểm tra gradient.
+- GradScaler có thể tạo thêm synchronization overhead, làm giảm lợi ích của tối ưu loss-sync.
+
+Các nguyên nhân trên là giả thuyết giải thích kết quả, chưa được xác nhận bằng profiling riêng.
+
+Loss tail mean giảm từ 1.8716 xuống 1.8274. Prediction agreement đạt 100% và frozen benchmark xác nhận valid = true.
+
+Inference throughput gần như không đổi, phù hợp với phạm vi thay đổi chỉ nằm trong training loop.
 
 ### Kết luận
 
-Chưa có kết luận.
+- Thí nghiệm hợp lệ nhưng không cải thiện hiệu năng so với cấu hình đối chứng loss-sync.
+- Không giữ AMP trong cấu hình tối ưu cuối cùng.
+- Giữ lại benchmark amp-fp16 và commit tương ứng làm bằng chứng thực nghiệm.
+- Khôi phục pipeline về cấu hình loss-sync.
+- Chọn loss-sync làm ứng viên tốt nhất dựa trên training throughput đã đo.
+
+**Bài học:** Mixed precision không đảm bảo tăng hiệu năng trong mọi workload. Lợi ích tính toán từ FP16 cần lớn hơn chi phí chuyển đổi kiểu dữ liệu, gradient scaling và synchronization. Mọi tối ưu cần được đánh giá bằng benchmark thực tế thay vì chỉ dựa trên khả năng lý thuyết của phần cứng.
