@@ -1,0 +1,22 @@
+# Section 2 - Predictions before benchmark matrix.
+# Do not edit these predictions after measuring.
+
+n_workers: 8
+
+w1_route_cost:
+  threads: 0.9
+  processes: 5.0
+  async: 0.95
+  why: "Python thuan bi gioi han boi GIL khi dung threads; processes cho phep CPU parallelism nhung co spawn va IPC overhead; async khong tang toc CPU-bound workload."
+
+w2_checksum:
+  threads: 4.0
+  processes: 2.5
+  async: 0.95
+  why: "Hashlib co the nha GIL khi xu ly khoi du lieu du lon; processes cung chay song song nhung co chi phi khoi tao va truyen du lieu; async khong tu tao CPU parallelism."
+
+w3_remote_call:
+  threads: 7.0
+  processes: 5.5
+  async: 7.5
+  why: "HTTP la IO-bound nen threads va async co the chong lap thoi gian cho; processes cung co concurrency nhung du kien co overhead cao hon."
