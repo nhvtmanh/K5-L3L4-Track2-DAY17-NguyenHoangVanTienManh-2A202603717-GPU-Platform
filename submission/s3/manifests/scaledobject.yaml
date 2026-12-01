@@ -1,0 +1,49 @@
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: inference-redis-auth
+  namespace: logix-inference
+spec:
+  secretTargetRef:
+    - parameter: password
+      name: inference-redis-secret
+      key: password
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: gpu-inference-autoscaler
+  namespace: logix-inference
+spec:
+  scaleTargetRef:
+    name: gpu-inference
+
+  pollingInterval: 5
+  minReplicaCount: 1
+  maxReplicaCount: 2
+
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 15
+        scaleDown:
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+
+  triggers:
+    - type: redis
+      metadata:
+        address: redis.logix-inference.svc.cluster.local:6379
+        listName: inference-queue
+        listLength: "40"
+        enableTLS: "true"
+      authenticationRef:
+        name: inference-redis-auth

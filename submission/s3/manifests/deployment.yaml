@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpu-inference
+  namespace: logix-inference
+  labels:
+    app: gpu-inference
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gpu-inference
+
+  template:
+    metadata:
+      labels:
+        app: gpu-inference
+    spec:
+      nodeSelector:
+        nvidia.com/gpu.product: Tesla-T4
+
+      containers:
+        - name: inference
+          image: logix-vn/parcel-inference:v1
+          ports:
+            - name: http
+              containerPort: 8000
+
+          env:
+            - name: MODEL_NAME
+              value: "resnet18"
+            - name: DEVICE
+              value: "cuda"
+            - name: MAX_BATCH_SIZE
+              value: "16"
+            - name: MAX_BATCH_WAIT_MS
+              value: "5"
+
+          resources:
+            requests:
+              cpu: "1"
+              memory: "2Gi"
+              nvidia.com/gpu: 1
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+              nvidia.com/gpu: 1
+
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 1
+            failureThreshold: 2
+
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3

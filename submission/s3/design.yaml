@@ -1,0 +1,110 @@
+# Section 3 · machine-readable half of your design. The checker recomputes every number here.
+# Your DESIGN file (Markdown, PDF, slides, a drawn diagram — your choice) explains WHY.
+app:
+  name: "LogiX-VN - Parcel Image Classification"
+  one_line: "AI-powered parcel image classification for logistics warehouse operators."
+load:
+  peak_rps: 1000
+  peak_to_avg: 4
+  slo_p95_ms: 200
+  assumption_why: "Assume 100 warehouse operators or camera stations, each sending up to 10 images per second during peak periods. Average traffic is estimated at 250 requests per second. A 200 ms P95 end-to-end latency target supports near-real-time parcel classification. Each request contains one image."
+tiers:
+  - name: api-gateway
+    kind: Deployment
+    bound: io
+    load_share: 1.0
+    per_replica_rps: 500
+    target_util: 0.7
+    replicas_peak: 3
+    replicas_min: 2
+    latency_s: 0.020
+    in_flight: 20
+    cold_start_s: 2
+    scale_signal: concurrency
+    gpu:
+      type: none
+      per_replica: 0
+      sharing: none
+
+  - name: image-preprocessing
+    kind: Deployment
+    bound: cpu
+    load_share: 1.0
+    per_replica_rps: 400
+    target_util: 0.7
+    replicas_peak: 4
+    replicas_min: 2
+    latency_s: 0.030
+    in_flight: 30
+    cold_start_s: 3
+    scale_signal: cpu
+    gpu:
+      type: none
+      per_replica: 0
+      sharing: none
+
+  - name: gpu-inference
+    kind: Deployment
+    bound: gpu
+    load_share: 1.0
+    per_replica_rps: 1200
+    target_util: 0.7
+    replicas_peak: 2
+    replicas_min: 1
+    latency_s: 0.100
+    in_flight: 100
+    cold_start_s: 0.2835227620007572
+    scale_signal: queue_depth
+    gpu:
+      type: Tesla T4
+      per_replica: 1
+      sharing: dedicated
+
+  - name: result-service
+    kind: Deployment
+    bound: io
+    load_share: 1.0
+    per_replica_rps: 600
+    target_util: 0.7
+    replicas_peak: 3
+    replicas_min: 2
+    latency_s: 0.030
+    in_flight: 30
+    cold_start_s: 2
+    scale_signal: concurrency
+    gpu:
+      type: none
+      per_replica: 0
+      sharing: none
+evidence:
+  from_s1:
+    X_gpu_img_s: 1793.7983519021352
+    T_cold_s: 0.2835227620007572
+  from_s2:
+    queue_policy_p95_wait_s: 3
+    cpu_policy_p95_wait_s: 114
+cost:
+  gpu_hour_usd: 0.50
+  gpu_hours_per_day_min: 24
+  gpu_hours_per_day_peak: 48
+  usd_per_1k_requests: 0.0006944444444444444
+failure_modes:
+  - what: "GPU inference worker encounters CUDA out-of-memory or CUDA execution errors."
+    detect: "CUDA error count, GPU memory utilization, container restart count and readiness failures."
+    respond: "Stop accepting new tasks, recover unacknowledged tasks, reduce batch size if appropriate, and restart or replace the failed worker."
+
+  - what: "Parcel image inference queue grows faster than available GPU capacity."
+    detect: "Queue depth, oldest task age and end-to-end P95 latency exceeding the 200 ms SLO."
+    respond: "Scale GPU replicas up to the configured limit, enforce bounded queues, apply rate limiting and reject requests that cannot meet their deadlines."
+
+  - what: "GPU worker crashes before acknowledging a parcel classification task."
+    detect: "Unacknowledged task count, processing timeout and worker health metrics."
+    respond: "Recover and requeue unacknowledged tasks within their deadlines, use bounded retries and idempotency keys, and send unrecoverable tasks to a dead-letter queue."
+
+  - what: "ResNet18 model fails to load or complete GPU warm-up."
+    detect: "Startup probe failures, readiness probe failures and model initialization errors."
+    respond: "Keep the replica unavailable, prevent queue consumption, restart the failed container and roll back an invalid model version."
+
+  - what: "Incoming parcel image is corrupted or has an unsupported format."
+    detect: "Image decoding error count and invalid image request rate."
+    respond: "Reject invalid images with an appropriate client error, record validation metrics and avoid retrying permanent input errors."

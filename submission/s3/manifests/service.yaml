@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gpu-inference
+  namespace: logix-inference
+  labels:
+    app: gpu-inference
+spec:
+  type: ClusterIP
+
+  selector:
+    app: gpu-inference
+
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8000
+      targetPort: http
